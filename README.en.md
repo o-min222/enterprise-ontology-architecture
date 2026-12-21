@@ -11,7 +11,7 @@
 
 ## Two Layers
 
-\`\`\`
+```
 ┌─────────────────────────────────────────────────────────────────────────────┐
 │  Layer A: Enterprise Ontology Reference Architecture & Governance           │
 │  ─────────────────────────────────────────────────────────────              │
@@ -29,7 +29,7 @@
 │  · Start with behavioral guidance; add Wiki/SQLite/Graph DB/RAG when needed │
 │  · Codex & Claude Code plugins / universal skill folder                     │
 └─────────────────────────────────────────────────────────────────────────────┘
-\`\`\`
+```
 
 **Layer A** (Enterprise Ontology Architecture) exists independently of AI. **Layer B** (Evidence-First Skill) treats AI as an external consumer and follows Layer A principles.
 
@@ -39,7 +39,7 @@
 
 ### 3-Layer Structure + Independent Interpretation Store
 
-\`\`\`
+```
         ┌─────────────────────────────────────────────────────────┐
         │                    L3  Consumption Layer                │
         │       Business Apps · BI · APIs · AI Agents             │
@@ -59,12 +59,12 @@
         │            DB · Documents · Logs · Sensors · Events     │
         │         Collection purpose/scope/period/method recorded │
         └─────────────────────────────────────────────────────────┘
-\`\`\`
+```
 
 | Layer | Role | Example |
 |-------|------|---------|
 | **L1 Source Records** | Selective representation of events/state; not absolute truth; collection context preserved | Sensor log: "09:00 stopped, 09:40 resumed" |
-| **L2 Shared Model** | Enterprise-agreed objects, definitions, relationships; all consumers use the same semantics | \`recorded_downtime_minutes\` definition |
+| **L2 Shared Model** | Enterprise-agreed objects, definitions, relationships; all consumers use the same semantics | `recorded_downtime_minutes` definition |
 | **Independent Interpretation** | Each party evaluates the same L1/L2 by their own criteria; kept separate from shared facts | Production: "delivery risk ↑", Maintenance: "recurrence judgment pending" |
 | **L3 Consumption** | Apps/BI/AI query and use L1/L2/interpretations; AI is not a required component of the ontology | Dashboards, alerts, agent queries |
 
@@ -76,7 +76,7 @@
 | **Wiki Summary** | "20 min downtime, cooling cause" (no source/correction evidence) | Conflict requires comparison |
 | **Production Team** | 40 min → same-day shipping risk ↑ | Independent interpretation (criterion: delivery commitment) |
 | **Maintenance Team** | Cannot conclude recurrence risk from single incident | Independent interpretation (criterion: 30-day history, inaccessible) |
-| **Finance Team** | Estimated loss \$500 | Independent interpretation (criterion: hourly unit cost) |
+| **Finance Team** | Estimated loss $500 | Independent interpretation (criterion: hourly unit cost) |
 
 The three assessments have different authors, purposes, and criteria—they are not averaged into a single "official risk" that overwrites L2.
 
@@ -99,26 +99,26 @@ The three assessments have different authors, purposes, and criteria—they are 
 
 ### 5×4 Independent Classification System
 
-The 5 \`information_type\` values and 4 \`verification_status\` values are **two independent axes**.
+The 5 `information_type` values and 4 `verification_status` values are **two independent axes**.
 
 | information_type | Meaning | All verification statuses allowed |
 |------------------|---------|----------------------------------|
-| \`observation\` | An observed/recorded event | Sensor record exists but actual time may be disputed |
-| \`hypothesis\` | A hypothesis or estimate | Bounded review does not promote to universal fact |
-| \`reviewed_assessment\` | An assessment reviewed against criteria | Review completion ≠ assessment validity |
-| \`official_decision\` | A formally adopted organizational judgment | Adoption authority/time ≠ decision content validity |
-| \`execution_result\` | An actual execution attempt and result | API response recorded but actual completion may be unconfirmed |
+| `observation` | An observed/recorded event | Sensor record exists but actual time may be disputed |
+| `hypothesis` | A hypothesis or estimate | Bounded review does not promote to universal fact |
+| `reviewed_assessment` | An assessment reviewed against criteria | Review completion ≠ assessment validity |
+| `official_decision` | A formally adopted organizational judgment | Adoption authority/time ≠ decision content validity |
+| `execution_result` | An actual execution attempt and result | API response recorded but actual completion may be unconfirmed |
 
 | verification_status | Meaning |
 |--------------------|---------|
-| \`unverified\` | Stated scope not yet confirmed |
-| \`in_review\` | Confirmation in progress (in progress = conclusion not finalized) |
-| \`verified\` | Confirmed by scope/method/evidence (no generalization beyond valid conditions) |
-| \`disputed\` | Contradicting or conflicting evidence exists (not final falsification) |
+| `unverified` | Stated scope not yet confirmed |
+| `in_review` | Confirmation in progress (in progress = conclusion not finalized) |
+| `verified` | Confirmed by scope/method/evidence (no generalization beyond valid conditions) |
+| `disputed` | Contradicting or conflicting evidence exists (not final falsification) |
 
-**All 20 combinations allowed**: \`reviewed_assessment/unverified\`, \`official_decision/disputed\`, \`execution_result/in_review\`, etc.
+**All 20 combinations allowed**: `reviewed_assessment/unverified`, `official_decision/disputed`, `execution_result/in_review`, etc.
 
-> "The committee decided to restart" (\`official_decision/verified\`) and "the equipment is safe" are separate claims. Verifying decision existence ≠ proving decision content validity ≠ current execution authority.
+> "The committee decided to restart" (`official_decision/verified`) and "the equipment is safe" are separate claims. Verifying decision existence ≠ proving decision content validity ≠ current execution authority.
 
 ---
 
@@ -161,10 +161,10 @@ The 5 \`information_type\` values and 4 \`verification_status\` values are **two
 |-----------------|----------------------------------------------|--------------------------------|
 | L1 Ingestion | Source system, object ID, collection time, version | Collection purpose, scope, period, missingness |
 | L2 Computation | Input IDs, definition version, computation time | Impact analysis on definition changes |
-| AI/Script Output | Default \`hypothesis\` + \`unverified\` tagging | Evidence/authority for \`verified\`/\`official_decision\` transition |
+| AI/Script Output | Default `hypothesis` + `unverified` tagging | Evidence/authority for `verified`/`official_decision` transition |
 | Interpretation Authoring | Author, model, timestamp | Purpose, criteria, sharing scope |
 
-> The system automatically collects most metadata; humans are responsible only for high-impact checkpoints like \`verified\`, \`disputed\`, and \`official_decision\`. See [Automated Metadata Capture](docs/automated-metadata-lineage.en.md) for detailed patterns.
+> The system automatically collects most metadata; humans are responsible only for high-impact checkpoints like `verified`, `disputed`, and `official_decision`. See [Automated Metadata Capture](docs/automated-metadata-lineage.en.md) for detailed patterns.
 
 ---
 
@@ -172,14 +172,14 @@ The 5 \`information_type\` values and 4 \`verification_status\` values are **two
 
 #### Access Control Example (PostgreSQL RLS-based)
 
-\`\`\`
+```
 ┌──────────────────────────────────────────────────────────┐
 │  Row-Level Security (RLS)                                │
 │  · Restrict L1/L2/interpretation access by user role     │
 │  · PII and sensitive column masking                      │
 │  · Role-based views expose only required scope           │
 └──────────────────────────────────────────────────────────┘
-\`\`\`
+```
 
 #### 4-Step Execution Flow
 
@@ -190,7 +190,7 @@ The 5 \`information_type\` values and 4 \`verification_status\` values are **two
 | **3. Idempotency-key Execution** | Execute once with duplicate-prevention key; query state on timeout |
 | **4. Audit & Compensation** | Record audit log; cancellation/compensation on failure |
 
-> \`verified\` indicates confirmation scope, not execution permission. An official decision does not by itself grant AI account write authority. See [Security/ACL and Action Contract](docs/security-acl-action-contract.en.md) for detailed policy.
+> `verified` indicates confirmation scope, not execution permission. An official decision does not by itself grant AI account write authority. See [Security/ACL and Action Contract](docs/security-acl-action-contract.en.md) for detailed policy.
 
 ---
 
@@ -260,16 +260,16 @@ Applies Layer A principles to AI workflows. Start with behavioral guidance; add 
 ### Quick Install
 
 **Codex CLI:**
-\`\`\`sh
+```sh
 codex plugin marketplace add o-min222/enterprise-ontology-architecture
 codex plugin add evidence-first@evidence-first-plugins
-\`\`\`
+```
 
 **Claude Code:**
-\`\`\`text
+```text
 /plugin marketplace add o-min222/enterprise-ontology-architecture
 /plugin install evidence-first@evidence-first-plugins
-\`\`\`
+```
 
 After installation: "Set up Evidence-First. Use English and start with behavior only."
 
@@ -341,7 +341,7 @@ After installation: "Set up Evidence-First. Use English and start with behavior 
 | [Synthetic Sources](skills/evidence-first/examples/synthetic-sources.en.md) | L1/L2/interpretation sample data |
 | [Behavior Scenarios](tests/scenarios.en.md) | Test cases |
 | [Validation Report](tests/validation-report.en.md) | 55 automated tests, independent evaluation results |
-| [Test Execution](tests/README.en.md) | \`python -m unittest discover -s tests -v\` |
+| [Test Execution](tests/README.en.md) | `python -m unittest discover -s tests -v` |
 
 ### Implementation Prompts
 

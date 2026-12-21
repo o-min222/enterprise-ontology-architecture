@@ -11,7 +11,7 @@
 
 ## 두 개의 계층
 
-\`\`\`
+```
 ┌─────────────────────────────────────────────────────────────────────────────┐
 │  Layer A: 기업 온톨로지 참조 아키텍처 & 거버넌스                                │
 │  ─────────────────────────────────────────────────                          │
@@ -29,7 +29,7 @@
 │  · 행동 지침만으로 시작, 필요할 때 Wiki·SQLite·그래프 DB·RAG 추가                │
 │  · Codex·Claude Code 플러그인 / 범용 스킬 폴더                                 │
 └─────────────────────────────────────────────────────────────────────────────┘
-\`\`\`
+```
 
 **Layer A**(기업 온톨로지 아키텍처)는 AI 없이도 독립적으로 성립합니다. **Layer B**(Evidence-First 스킬)는 AI를 외부 활용자로 간주하며 Layer A의 원칙을 따릅니다.
 
@@ -39,7 +39,7 @@
 
 ### 3계층 구조 + 독립 해석 저장소
 
-\`\`\`
+```
         ┌─────────────────────────────────────────────────────────┐
         │                    L3  활용 계층                         │
         │       업무 앱 · BI · API · AI 에이전트 (외부 소비자)       │
@@ -56,12 +56,12 @@
         │            DB · 문서 · 로그 · 센서 · 이벤트                │
         │         수집 목적·대상·기간·방법·누락 가능성 기록           │
         └─────────────────────────────────────────────────────────┘
-\`\`\`
+```
 
 | 계층 | 역할 | 예시 |
 |-----|------|-----|
 | **L1 원천 기록** | 사건·상태의 선택적 표현. 절대적 진실이 아니라 수집 맥락을 함께 보존 | 센서 로그: "09:00 정지, 09:40 재개" |
-| **L2 공통 모델** | 기업이 합의한 객체·정의·관계. 모든 활용자가 같은 의미로 사용 | \`recorded_downtime_minutes\` 정의 |
+| **L2 공통 모델** | 기업이 합의한 객체·정의·관계. 모든 활용자가 같은 의미로 사용 | `recorded_downtime_minutes` 정의 |
 | **독립 해석** | 같은 L1·L2를 보고 각자의 기준으로 평가. 공통 사실과 분리 | 생산팀 "납기 위험 ↑", 정비팀 "재발 판단 보류" |
 | **L3 활용** | 앱·BI·AI가 L1·L2·해석을 조회하고 사용. AI는 온톨로지의 필수 요소가 아님 | 대시보드, 알림, 에이전트 질의 |
 
@@ -96,26 +96,26 @@
 
 ### 5×4 독립 분류 체계
 
-\`information_type\` 5종과 \`verification_status\` 4종은 **독립된 두 축**입니다.
+`information_type` 5종과 `verification_status` 4종은 **독립된 두 축**입니다.
 
 | information_type | 의미 | 모든 검증 상태 허용 |
 |------------------|------|-------------------|
-| \`observation\` | 관측·기록된 사건 | 센서 기록이 있어도 실제 시간은 분쟁 중일 수 있음 |
-| \`hypothesis\` | 가설·추정 | 가정·범위를 정해 검토해도 보편적 사실로 승격 금지 |
-| \`reviewed_assessment\` | 검토된 평가 | 검토 수행 여부와 평가 타당성은 별개 |
-| \`official_decision\` | 조직이 채택한 공식 판단 | 채택 권한·일시와 결정 내용의 타당성은 별개 |
-| \`execution_result\` | 실제 실행과 결과 | API 응답 기록이 있어도 실제 완료 여부는 미확인일 수 있음 |
+| `observation` | 관측·기록된 사건 | 센서 기록이 있어도 실제 시간은 분쟁 중일 수 있음 |
+| `hypothesis` | 가설·추정 | 가정·범위를 정해 검토해도 보편적 사실로 승격 금지 |
+| `reviewed_assessment` | 검토된 평가 | 검토 수행 여부와 평가 타당성은 별개 |
+| `official_decision` | 조직이 채택한 공식 판단 | 채택 권한·일시와 결정 내용의 타당성은 별개 |
+| `execution_result` | 실제 실행과 결과 | API 응답 기록이 있어도 실제 완료 여부는 미확인일 수 있음 |
 
 | verification_status | 의미 |
 |--------------------|------|
-| \`unverified\` | 명시된 범위를 아직 확인하지 못함 |
-| \`in_review\` | 확인 진행 중 (진행 중 = 결론 미확정) |
-| \`verified\` | 범위·방법·근거로 확인함 (유효 조건 밖 일반화 금지) |
-| \`disputed\` | 반박 또는 충돌 근거 존재 (최종 거짓 확정은 아님) |
+| `unverified` | 명시된 범위를 아직 확인하지 못함 |
+| `in_review` | 확인 진행 중 (진행 중 = 결론 미확정) |
+| `verified` | 범위·방법·근거로 확인함 (유효 조건 밖 일반화 금지) |
+| `disputed` | 반박 또는 충돌 근거 존재 (최종 거짓 확정은 아님) |
 
-**20개 조합 모두 허용**: \`reviewed_assessment/unverified\`, \`official_decision/disputed\`, \`execution_result/in_review\` 등.
+**20개 조합 모두 허용**: `reviewed_assessment/unverified`, `official_decision/disputed`, `execution_result/in_review` 등.
 
-> "위원회가 재가동을 결정했다"(\`official_decision/verified\`)와 "설비가 안전하다"는 별도 주장입니다. 결정 존재 확인 ≠ 결정 내용의 타당성 증명 ≠ 현재 실행 권한.
+> "위원회가 재가동을 결정했다"(`official_decision/verified`)와 "설비가 안전하다"는 별도 주장입니다. 결정 존재 확인 ≠ 결정 내용의 타당성 증명 ≠ 현재 실행 권한.
 
 ---
 
@@ -158,10 +158,10 @@
 |----------|---------------------------------------|----------------------|
 | L1 적재 | 원천 시스템·객체 ID·수집 시각·버전 | 수집 목적·대상·기간·누락 가능성 |
 | L2 계산 | 입력 ID·정의 버전·계산 시각 | 정의 변경 시 영향 분석 |
-| AI/스크립트 출력 | \`hypothesis\` + \`unverified\` 기본 태깅 | \`verified\`·\`official_decision\` 전환 시 근거·권한 |
+| AI/스크립트 출력 | `hypothesis` + `unverified` 기본 태깅 | `verified`·`official_decision` 전환 시 근거·권한 |
 | 해석 작성 | 작성자·모델·시각 | 목적·기준·공유 대상 |
 
-> 시스템이 대부분의 메타데이터를 자동 수집하고, 사람은 \`verified\`, \`disputed\`, \`official_decision\` 같은 고영향 체크포인트에만 책임을 집니다. 상세 패턴은 [자동 메타데이터 캡처](docs/automated-metadata-lineage.md)를 참조하세요.
+> 시스템이 대부분의 메타데이터를 자동 수집하고, 사람은 `verified`, `disputed`, `official_decision` 같은 고영향 체크포인트에만 책임을 집니다. 상세 패턴은 [자동 메타데이터 캡처](docs/automated-metadata-lineage.md)를 참조하세요.
 
 ---
 
@@ -169,14 +169,14 @@
 
 #### 접근 통제 예시 (PostgreSQL RLS 기반)
 
-\`\`\`
+```
 ┌──────────────────────────────────────────────────────────┐
 │  Row-Level Security (RLS)                                │
 │  · 사용자 역할별 L1·L2·해석 접근 범위 제한                  │
 │  · 개인정보·민감 컬럼 마스킹                               │
 │  · 역할 기반 뷰로 필요한 범위만 노출                        │
 └──────────────────────────────────────────────────────────┘
-\`\`\`
+```
 
 #### 4단계 실행 흐름
 
@@ -187,7 +187,7 @@
 | **3. Idempotency-key 실행** | 중복 방지 키로 한 번만 실행, 타임아웃 시 상태 조회 후 판단 |
 | **4. Audit & Compensation** | 감사 로그 기록, 실패 시 취소/보상 조치 |
 
-> \`verified\`는 확인 범위를 나타내며 실행 허가가 아닙니다. 공식 결정도 그 자체로 AI 계정의 쓰기 권한을 부여하지 않습니다. 상세 정책은 [보안/ACL 및 액션 계약](docs/security-acl-action-contract.md)을 참조하세요.
+> `verified`는 확인 범위를 나타내며 실행 허가가 아닙니다. 공식 결정도 그 자체로 AI 계정의 쓰기 권한을 부여하지 않습니다. 상세 정책은 [보안/ACL 및 액션 계약](docs/security-acl-action-contract.md)을 참조하세요.
 
 ---
 
@@ -257,16 +257,16 @@ Layer A의 원칙을 AI 작업에 적용합니다. 행동 지침만으로 시작
 ### 빠른 설치
 
 **Codex CLI:**
-\`\`\`sh
+```sh
 codex plugin marketplace add o-min222/enterprise-ontology-architecture
 codex plugin add evidence-first@evidence-first-plugins
-\`\`\`
+```
 
 **Claude Code:**
-\`\`\`text
+```text
 /plugin marketplace add o-min222/enterprise-ontology-architecture
 /plugin install evidence-first@evidence-first-plugins
-\`\`\`
+```
 
 설치 후: "Evidence-First를 설정해줘. 한국어로 설명하고 행동 지침만으로 시작해줘."
 
@@ -338,7 +338,7 @@ codex plugin add evidence-first@evidence-first-plugins
 | [가상 원천 자료](skills/evidence-first/examples/synthetic-sources.md) | L1·L2·해석 샘플 데이터 |
 | [행동 시나리오](tests/scenarios.md) | 44개 테스트 케이스 |
 | [검증 보고서](tests/validation-report.md) | 55개 자동 테스트, 독립 평가 결과 |
-| [테스트 실행](tests/README.md) | \`python -m unittest discover -s tests -v\` |
+| [테스트 실행](tests/README.md) | `python -m unittest discover -s tests -v` |
 
 ### 구축 프롬프트
 

@@ -26,3 +26,10 @@ SLA는 중요도에 따라 달라진다. 긴급 장애 정정과 일반적인 �
 - 월 유지관리 인시와 총소유비용(TCO)
 
 개인 의견의 공유와 공식 사실의 정정은 반드시 구분한다.
+
+## 관련 문서
+
+- [결정 수렴 플레이북](decision-convergence-playbook.md): 해석에서 공식 결정으로의 수렴 절차
+- [자동 메타데이터 캡처](automated-metadata-lineage.md): CDC/ETL/AI 기본값 패턴
+- [보안/ACL 및 액션 계약](security-acl-action-contract.md): RLS 정책, 4단계 실행 계약
+- [PostgreSQL 레퍼런스 구현](../examples/manufacturing-postgres/README.md): 실제 DDL 및 가상 예제

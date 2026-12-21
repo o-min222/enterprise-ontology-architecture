@@ -22,3 +22,9 @@
 
 ## 확장 의사결정
 측정된 시간 절감 × 인건비 + 오류·재작업 비용 감소와 추가 개발·운영·보안 비용을 비교한다. 예상 편익과 실현 편익을 구분한다. 상용 플랫폼 역시 소규모로 시작할 수 있고, 자체 구축이 항상 저렴한 것은 아니다.
+
+## 관련 문서
+
+- [PostgreSQL 레퍼런스 구현](../examples/manufacturing-postgres/README.md): 제조 도메인 가상 예제
+- [자동 메타데이터 캡처](automated-metadata-lineage.md): CDC/ETL/dbt/OpenLineage 패턴
+- [데이터 거버넌스](data-governance.md): 변경 경로 분리, 비례적 관리

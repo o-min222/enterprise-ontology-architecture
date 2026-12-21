@@ -43,6 +43,46 @@ Distributed under the [MIT License](LICENSE). Preserve the copyright and permiss
 
 ---
 
+## Repository Structure: Two Layers
+
+This repository consists of two complementary layers:
+
+```
+┌─────────────────────────────────────────────────────────────────────────────┐
+│                            This Repository                                  │
+├─────────────────────────────────────────────────────────────────────────────┤
+│                                                                             │
+│   ┌───────────────────────────────────────────────────────────────────┐    │
+│   │  Layer A: Enterprise Ontology Reference Architecture & Governance │    │
+│   │                                                                   │    │
+│   │  • docs/           Architecture principles, governance, guides    │    │
+│   │  • prompts/        PostgreSQL, Wiki setup prompts                 │    │
+│   │  • examples/       PostgreSQL manufacturing reference (synthetic) │    │
+│   │                                                                   │    │
+│   │  L1 Source Records ────▶ L2 Shared Model ────▶ L3 Consumption     │    │
+│   │  (source_record)        (entity)              (including AI)      │    │
+│   └───────────────────────────────────────────────────────────────────┘    │
+│                                      │                                      │
+│                                      ▼                                      │
+│   ┌───────────────────────────────────────────────────────────────────┐    │
+│   │  Layer B: Evidence-First AI Skill & Plugin                        │    │
+│   │                                                                   │    │
+│   │  • skills/evidence-first/    Reusable AI behavioral guidance      │    │
+│   │  • .claude-plugin/           Claude Code/Codex plugin deployment  │    │
+│   │                                                                   │    │
+│   │  Check Evidence ──▶ Separate Interpretation ──▶ Proportionate     │    │
+│   │                     Verification ──▶ Execute Within Authority     │    │
+│   └───────────────────────────────────────────────────────────────────┘    │
+│                                                                             │
+└─────────────────────────────────────────────────────────────────────────────┘
+```
+
+**Layer A** provides enterprise data architecture design principles and governance. It is independent architecture that applies without AI.
+
+**Layer B** applies Layer A principles to AI work as reusable behavioral guidance. AI is not a required ontology component but an external L3 consumer.
+
+---
+
 ## Enterprise ontology architecture background
 
 [한국어](README.md) · English · [日本語](README.ja.md) · [中文](README.zh.md)
@@ -57,6 +97,17 @@ Shared L1 source records and L2 semantic definitions, independent interpretation
 - [English synthetic examples](skills/evidence-first/examples/README.en.md) and [tests](tests/README.en.md).
 
 Copy the entire skills/evidence-first folder, not just SKILL.md. The skill does not grant data access or enforce security. Do not publish private data or credentials.
+
+### Architecture Documentation
+
+- [Data Governance](docs/data-governance.md): Separate change paths, proportionate management
+- [Decision Convergence Playbook](docs/decision-convergence-playbook.en.md): Convergence from interpretations to official decisions
+- [Automated Metadata Capture](docs/automated-metadata-lineage.en.md): CDC/ETL/AI default patterns
+- [Security/ACL and Action Contract](docs/security-acl-action-contract.en.md): RLS policies, 4-step execution contract
+
+### Reference Implementation
+
+- [PostgreSQL Manufacturing Reference](examples/manufacturing-postgres/README.en.md): 40-minute equipment outage scenario, DDL, synthetic data, verification queries
 
 ## Choose independently, extend later
 

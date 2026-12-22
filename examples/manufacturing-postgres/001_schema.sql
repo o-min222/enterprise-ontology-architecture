@@ -1,7 +1,7 @@
 -- ============================================================================
 -- PostgreSQL 제조 레퍼런스 구현: 스키마 DDL
 -- PostgreSQL Manufacturing Reference Implementation: Schema DDL
--- 
+--
 -- All data and identifiers are SYNTHETIC. This schema demonstrates:
 -- - L1 source records and L2 shared entities
 -- - Bitemporal tracking (occurred_at vs recorded_at)
@@ -53,6 +53,67 @@ CREATE TYPE entity_type_enum AS ENUM (
 );
 
 -- ============================================================================
+-- L2 CONCEPT DEFINITIONS
+-- ============================================================================
+
+-- Definition status enumeration
+CREATE TYPE definition_status_enum AS ENUM (
+    'draft',        -- 초안: 자동 추출 또는 작성 중 / Draft: auto-extracted or in progress
+    'published',    -- 게시됨: 큐레이터 승인 완료 / Published: curator approved
+    'deprecated'    -- 폐기됨: 더 이상 사용 안 함 / Deprecated: no longer in use
+);
+
+-- L2 concept definition table: shared terms and their definitions
+-- NOTE: 'certified'/'published' status is DISTINCT from assertion 'verified' status.
+-- Certifying a definition does NOT grant action execution authority.
+CREATE TABLE concept_definition (
+    id              VARCHAR(100) PRIMARY KEY,
+    term            VARCHAR(200) NOT NULL,          -- e.g., "가용 재고", "출고 완료"
+    term_en         VARCHAR(200),                   -- English equivalent
+    synonyms        TEXT[],                         -- Alternative names
+
+    -- Definition content
+    definition_text TEXT NOT NULL,                  -- Human-readable definition
+    calculation_formula TEXT,                       -- Business logic description
+    sql_expression  TEXT,                           -- Reviewed SQL expression (if applicable)
+
+    -- Source mapping
+    source_columns  JSONB,                          -- e.g., [{"table": "inventory", "column": "quantity"}]
+
+    -- Version and certification
+    version         VARCHAR(50) NOT NULL DEFAULT '1',
+    status          definition_status_enum NOT NULL DEFAULT 'draft',
+
+    -- Certification metadata (distinct from assertion verification)
+    certified_by    VARCHAR(200),                   -- Curator who certified
+    certified_at    TIMESTAMPTZ,                    -- When certified
+    certification_notes TEXT,                       -- Certification rationale
+
+    -- Bitemporal tracking
+    valid_from      TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    valid_to        TIMESTAMPTZ,
+    recorded_at     TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    recorded_by     VARCHAR(100) NOT NULL DEFAULT CURRENT_USER,
+
+    -- Supersession
+    supersedes      VARCHAR(100) REFERENCES concept_definition(id),
+    superseded_by   VARCHAR(100) REFERENCES concept_definition(id),
+
+    CONSTRAINT concept_definition_valid_period CHECK (valid_to IS NULL OR valid_to > valid_from),
+    CONSTRAINT concept_definition_certified_needs_certifier CHECK (
+        status != 'published' OR (certified_by IS NOT NULL AND certified_at IS NOT NULL)
+    )
+);
+
+CREATE INDEX idx_concept_definition_term ON concept_definition(term);
+CREATE INDEX idx_concept_definition_status ON concept_definition(status);
+CREATE INDEX idx_concept_definition_valid ON concept_definition(valid_from, valid_to);
+
+COMMENT ON TABLE concept_definition IS 'L2 shared concept definitions (terms, formulas, SQL). Certification status is independent of assertion verification.';
+COMMENT ON COLUMN concept_definition.status IS 'draft/published/deprecated - distinct from assertion verification_status';
+COMMENT ON COLUMN concept_definition.certified_by IS 'Certifier identity - certifying does NOT grant execution authority';
+
+-- ============================================================================
 -- L2 SHARED ENTITIES
 -- ============================================================================
 
@@ -63,16 +124,16 @@ CREATE TABLE entity (
     name            VARCHAR(500) NOT NULL,
     description     TEXT,
     attributes      JSONB NOT NULL DEFAULT '{}',
-    
+
     -- Bitemporal tracking
     valid_from      TIMESTAMPTZ NOT NULL DEFAULT NOW(),
     valid_to        TIMESTAMPTZ,
     recorded_at     TIMESTAMPTZ NOT NULL DEFAULT NOW(),
     recorded_by     VARCHAR(100) NOT NULL DEFAULT CURRENT_USER,
-    
+
     -- Version tracking
     version         INTEGER NOT NULL DEFAULT 1,
-    
+
     CONSTRAINT entity_valid_period CHECK (valid_to IS NULL OR valid_to > valid_from)
 );
 
@@ -91,17 +152,17 @@ CREATE TABLE entity_link (
     source_id       VARCHAR(200) NOT NULL,  -- ID in the source system
     entity_id       VARCHAR(100) NOT NULL REFERENCES entity(id),
     entity_type     entity_type_enum NOT NULL,
-    
+
     -- Confidence and metadata
     confidence      DECIMAL(3,2) CHECK (confidence >= 0 AND confidence <= 1),
     link_method     VARCHAR(100),           -- e.g., 'manual', 'fuzzy_match', 'rule_based'
-    
+
     -- Bitemporal tracking
     valid_from      TIMESTAMPTZ NOT NULL DEFAULT NOW(),
     valid_to        TIMESTAMPTZ,
     recorded_at     TIMESTAMPTZ NOT NULL DEFAULT NOW(),
     recorded_by     VARCHAR(100) NOT NULL DEFAULT CURRENT_USER,
-    
+
     CONSTRAINT entity_link_unique UNIQUE (source_system, source_id, valid_from),
     CONSTRAINT entity_link_valid_period CHECK (valid_to IS NULL OR valid_to > valid_from)
 );
@@ -119,18 +180,18 @@ CREATE TABLE source_record (
     source_system   VARCHAR(100) NOT NULL,
     source_id       VARCHAR(200),           -- Original ID in source system
     record_type     VARCHAR(100) NOT NULL,  -- e.g., 'sensor_log', 'erp_event', 'manual_entry'
-    
+
     -- Full original payload
     payload         JSONB NOT NULL,
-    
+
     -- Bitemporal tracking
     occurred_at     TIMESTAMPTZ,            -- When the event actually occurred (may be NULL if unknown)
     recorded_at     TIMESTAMPTZ NOT NULL DEFAULT NOW(),  -- When we recorded it
-    
+
     -- Collection context
     collector       VARCHAR(200),           -- Who/what collected this record
     collection_method VARCHAR(100),         -- e.g., 'api', 'file_import', 'manual'
-    
+
     -- Data quality indicators
     completeness    DECIMAL(3,2) CHECK (completeness >= 0 AND completeness <= 1),
     known_issues    TEXT[]
@@ -150,37 +211,37 @@ CREATE TABLE assertion (
     id                  VARCHAR(100) PRIMARY KEY,
     entity_ids          VARCHAR(100)[] NOT NULL,
     statement           TEXT NOT NULL,
-    
+
     -- 5×4 independent axes
     information_type    information_type_enum NOT NULL,
     verification_status verification_status_enum NOT NULL,
-    
+
     -- Verification evidence (required when verified)
     verification_evidence JSONB,
     verification_scope  TEXT,
     verification_method TEXT,
-    
+
     -- Authorship and provenance
     author_or_model     VARCHAR(200) NOT NULL,
-    
+
     -- Source references
     source_refs         JSONB NOT NULL DEFAULT '[]',
-    
+
     -- Semantic context
     semantic_context    JSONB,
-    
+
     -- Bitemporal tracking
     occurred_at         TIMESTAMPTZ,        -- When the asserted event occurred
     recorded_at         TIMESTAMPTZ NOT NULL DEFAULT NOW(),
-    
+
     -- Version tracking
     version             VARCHAR(50) NOT NULL DEFAULT '1',
     supersedes          VARCHAR(100) REFERENCES assertion(id),
-    
+
     -- CHECK: verified status requires evidence
     CONSTRAINT assertion_verified_needs_evidence CHECK (
-        verification_status != 'verified' OR 
-        (verification_evidence IS NOT NULL AND 
+        verification_status != 'verified' OR
+        (verification_evidence IS NOT NULL AND
          jsonb_array_length(COALESCE(verification_evidence->'evidence_refs', '[]'::jsonb)) > 0)
     )
 );
@@ -199,37 +260,37 @@ CREATE INDEX idx_assertion_author ON assertion(author_or_model);
 CREATE TABLE interpretation (
     id                  VARCHAR(100) PRIMARY KEY,
     entity_ids          VARCHAR(100)[] NOT NULL,
-    
+
     -- Interpretation content
     statement           TEXT NOT NULL,
     purpose             VARCHAR(200) NOT NULL,  -- e.g., 'delivery_risk', 'recurrence_risk'
     criteria            TEXT NOT NULL,          -- Basis for the interpretation
-    
+
     -- Independent typing and status
     information_type    information_type_enum NOT NULL,
     verification_status verification_status_enum NOT NULL,
-    
+
     -- Verification evidence
     verification_evidence JSONB,
-    
+
     -- Attribution
     author_department   VARCHAR(100) NOT NULL,
     author_or_model     VARCHAR(200) NOT NULL,
-    
+
     -- Source references
     source_refs         JSONB NOT NULL DEFAULT '[]',
-    
+
     -- Bitemporal tracking
     assessed_at         TIMESTAMPTZ NOT NULL DEFAULT NOW(),  -- When assessment was made
     recorded_at         TIMESTAMPTZ NOT NULL DEFAULT NOW(),
-    
+
     -- Validity period
     valid_from          TIMESTAMPTZ NOT NULL DEFAULT NOW(),
     valid_to            TIMESTAMPTZ,
-    
+
     -- Version tracking
     version             VARCHAR(50) NOT NULL DEFAULT '1',
-    
+
     CONSTRAINT interpretation_valid_period CHECK (valid_to IS NULL OR valid_to > valid_from),
     CONSTRAINT interpretation_verified_needs_evidence CHECK (
         verification_status != 'verified' OR verification_evidence IS NOT NULL
@@ -248,35 +309,35 @@ CREATE INDEX idx_interpretation_purpose ON interpretation(purpose);
 CREATE TABLE decision_event (
     id                  VARCHAR(100) PRIMARY KEY,
     entity_ids          VARCHAR(100)[] NOT NULL,
-    
+
     -- Decision content
     decision_type       VARCHAR(100) NOT NULL,  -- e.g., 'restart', 'hold', 'escalate'
     decision_statement  TEXT NOT NULL,
     rationale           TEXT,
-    
+
     -- Authorization
     authority           VARCHAR(200) NOT NULL,  -- Who/what authorized this decision
     authority_level     VARCHAR(50),            -- e.g., 'committee', 'manager', 'automated'
-    
+
     -- Status tracking
     verification_status verification_status_enum NOT NULL DEFAULT 'unverified',
-    
+
     -- Validity and supersession
     effective_from      TIMESTAMPTZ NOT NULL DEFAULT NOW(),
     effective_to        TIMESTAMPTZ,
     supersedes          VARCHAR(100) REFERENCES decision_event(id),
     superseded_by       VARCHAR(100) REFERENCES decision_event(id),
-    
+
     -- Withdrawal conditions
     withdrawal_conditions TEXT,
-    
+
     -- Bitemporal tracking
     decided_at          TIMESTAMPTZ NOT NULL,   -- When the decision was made
     recorded_at         TIMESTAMPTZ NOT NULL DEFAULT NOW(),
-    
+
     -- Supporting evidence
     supporting_refs     JSONB NOT NULL DEFAULT '[]',
-    
+
     CONSTRAINT decision_valid_period CHECK (effective_to IS NULL OR effective_to > effective_from)
 );
 
@@ -292,40 +353,40 @@ CREATE INDEX idx_decision_effective ON decision_event(effective_from, effective_
 CREATE TABLE execution_event (
     id                  VARCHAR(100) PRIMARY KEY,
     entity_ids          VARCHAR(100)[] NOT NULL,
-    
+
     -- Execution details
     action_type         VARCHAR(100) NOT NULL,  -- e.g., 'create_work_order', 'update_inventory'
     action_description  TEXT NOT NULL,
-    
+
     -- Target system
     target_system       VARCHAR(100) NOT NULL,
     target_endpoint     VARCHAR(500),
-    
+
     -- Request/response
     request_payload     JSONB,
     response_payload    JSONB,
-    
+
     -- Idempotency
     idempotency_key     VARCHAR(200) UNIQUE,
-    
+
     -- Status
     execution_status    VARCHAR(50) NOT NULL,   -- e.g., 'pending', 'success', 'failed', 'timeout', 'unknown'
     verification_status verification_status_enum NOT NULL DEFAULT 'unverified',
-    
+
     -- Timing
     requested_at        TIMESTAMPTZ NOT NULL DEFAULT NOW(),
     executed_at         TIMESTAMPTZ,
     completed_at        TIMESTAMPTZ,
-    
+
     -- Recorded timing
     recorded_at         TIMESTAMPTZ NOT NULL DEFAULT NOW(),
-    
+
     -- Executor
     executor            VARCHAR(200) NOT NULL,
-    
+
     -- Related decision
     decision_ref        VARCHAR(100) REFERENCES decision_event(id),
-    
+
     -- Recovery
     compensation_action VARCHAR(100) REFERENCES execution_event(id),
     is_compensation     BOOLEAN NOT NULL DEFAULT FALSE
@@ -417,18 +478,88 @@ CREATE POLICY maintenance_own_interpretation ON interpretation FOR ALL TO mainte
     WITH CHECK (author_department = 'maintenance');
 
 -- ============================================================================
+-- SOURCE-ACL INHERITANCE FOR DERIVED ASSERTIONS
+-- ============================================================================
+
+-- Function to get the strictest source ACL from source_refs
+CREATE OR REPLACE FUNCTION get_strictest_source_acl(p_source_refs JSONB)
+RETURNS TEXT[] AS $$
+DECLARE
+    v_acls TEXT[] := ARRAY[]::TEXT[];
+    v_ref JSONB;
+    v_source_system TEXT;
+BEGIN
+    IF p_source_refs IS NULL OR jsonb_array_length(p_source_refs) = 0 THEN
+        RETURN v_acls;
+    END IF;
+
+    FOR v_ref IN SELECT * FROM jsonb_array_elements(p_source_refs)
+    LOOP
+        SELECT source_system INTO v_source_system
+        FROM source_record
+        WHERE id::text = (v_ref->>'source_id')
+           OR source_id = (v_ref->>'source_id')
+        LIMIT 1;
+
+        IF v_source_system IN ('confidential', 'pii', 'financial') THEN
+            v_acls := array_append(v_acls, v_source_system);
+        END IF;
+    END LOOP;
+
+    RETURN v_acls;
+END;
+$$ LANGUAGE plpgsql STABLE;
+
+-- Strict propagation policy: derived assertions inherit strictest source ACL
+-- Uncomment to enable strict propagation (Helix-style)
+-- CREATE POLICY strict_propagation_assertion ON assertion
+--     FOR SELECT
+--     TO ontology_reader
+--     USING (
+--         array_length(get_strictest_source_acl(source_refs), 1) IS NULL
+--         OR array_length(get_strictest_source_acl(source_refs), 1) = 0
+--         OR pg_has_role(CURRENT_USER, 'ontology_admin', 'member')
+--     );
+
+-- View with masked source refs for Unity-style (definition-visible, link-masked)
+CREATE OR REPLACE VIEW assertion_with_masked_refs AS
+SELECT
+    a.id,
+    a.entity_ids,
+    a.statement,
+    a.information_type,
+    a.verification_status,
+    a.author_or_model,
+    a.semantic_context,
+    a.occurred_at,
+    a.recorded_at,
+    a.version,
+    CASE
+        WHEN array_length(get_strictest_source_acl(a.source_refs), 1) > 0
+        THEN jsonb_build_array(jsonb_build_object(
+            'source_id', 'RESTRICTED',
+            'availability', 'access_required',
+            'masked_count', jsonb_array_length(a.source_refs)
+        ))
+        ELSE a.source_refs
+    END AS source_refs
+FROM assertion a;
+
+COMMENT ON VIEW assertion_with_masked_refs IS 'Unity-style: concept definitions visible, restricted source links masked';
+
+-- ============================================================================
 -- SENSITIVE COLUMN MASKING VIEWS
 -- ============================================================================
 
 -- View that masks potentially sensitive source record fields
 CREATE OR REPLACE VIEW source_record_masked AS
-SELECT 
+SELECT
     id,
     source_system,
     source_id,
     record_type,
     -- Mask payload fields that might contain PII
-    CASE 
+    CASE
         WHEN source_system = 'pii' THEN '{"masked": true}'::jsonb
         ELSE payload - 'personal_data' - 'contact_info'
     END AS payload,
@@ -494,7 +625,7 @@ BEGIN
       AND (valid_to IS NULL OR valid_to > p_as_of)
     ORDER BY valid_from DESC
     LIMIT 1;
-    
+
     RETURN v_entity_id;
 END;
 $$ LANGUAGE plpgsql STABLE;
@@ -547,13 +678,13 @@ $$ LANGUAGE plpgsql;
 -- Apply audit triggers
 CREATE TRIGGER audit_entity AFTER INSERT OR UPDATE OR DELETE ON entity
     FOR EACH ROW EXECUTE FUNCTION audit_trigger_func();
-    
+
 CREATE TRIGGER audit_assertion AFTER INSERT OR UPDATE OR DELETE ON assertion
     FOR EACH ROW EXECUTE FUNCTION audit_trigger_func();
-    
+
 CREATE TRIGGER audit_decision AFTER INSERT OR UPDATE OR DELETE ON decision_event
     FOR EACH ROW EXECUTE FUNCTION audit_trigger_func();
-    
+
 CREATE TRIGGER audit_execution AFTER INSERT OR UPDATE OR DELETE ON execution_event
     FOR EACH ROW EXECUTE FUNCTION audit_trigger_func();
 

@@ -7,9 +7,36 @@
 \echo '1. Schema Version Check'
 \echo '============================================================================'
 
-SELECT version, description, applied_at, applied_by 
-FROM ontology_schema_version 
+SELECT version, description, applied_at, applied_by
+FROM ontology_schema_version
 ORDER BY applied_at DESC;
+
+\echo ''
+\echo '============================================================================'
+\echo '1b. Concept Definitions Summary'
+\echo '============================================================================'
+
+SELECT
+    id,
+    term,
+    term_en,
+    version,
+    status,
+    certified_by,
+    supersedes,
+    superseded_by
+FROM concept_definition
+ORDER BY term, version;
+
+\echo ''
+\echo '-- Published vs Draft definitions (certification is independent of assertion verification):'
+SELECT
+    status,
+    COUNT(*) as count,
+    COUNT(*) FILTER (WHERE certified_by IS NOT NULL) as certified_count
+FROM concept_definition
+GROUP BY status
+ORDER BY status;
 
 \echo ''
 \echo '============================================================================'
@@ -27,7 +54,7 @@ ORDER BY entity_type;
 \echo '============================================================================'
 
 -- Show how the same product is linked across ERP, WMS, and other systems
-SELECT 
+SELECT
     e.id as canonical_id,
     e.name as entity_name,
     el.source_system,
@@ -51,7 +78,7 @@ SELECT resolve_entity('sensor', 'MACHINE-DEMO') as sensor_resolution;
 \echo '============================================================================'
 
 -- Count assertions by information_type and verification_status
-SELECT 
+SELECT
     information_type,
     verification_status,
     COUNT(*) as count
@@ -70,12 +97,12 @@ existing_combinations AS (
     SELECT DISTINCT information_type::text, verification_status::text
     FROM assertion
 )
-SELECT 
+SELECT
     ac.type as information_type,
     ac.status as verification_status,
     CASE WHEN ec.information_type IS NOT NULL THEN 'EXISTS' ELSE 'MISSING' END as presence
 FROM all_combinations ac
-LEFT JOIN existing_combinations ec 
+LEFT JOIN existing_combinations ec
     ON ac.type = ec.information_type AND ac.status = ec.verification_status
 ORDER BY ac.type, ac.status;
 
@@ -85,7 +112,7 @@ ORDER BY ac.type, ac.status;
 \echo '============================================================================'
 
 -- Events that occurred at a specific time vs when they were recorded
-SELECT 
+SELECT
     id,
     statement,
     information_type,
@@ -99,7 +126,7 @@ LIMIT 10;
 
 \echo ''
 \echo '-- Late-arriving data detection (recorded significantly after occurrence):'
-SELECT 
+SELECT
     id,
     statement,
     occurred_at,
@@ -116,7 +143,7 @@ ORDER BY recorded_at - occurred_at DESC;
 \echo '============================================================================'
 
 -- Show how different departments have different interpretations of the same event
-SELECT 
+SELECT
     i.author_department,
     i.purpose,
     i.statement,
@@ -128,7 +155,7 @@ ORDER BY i.author_department;
 
 \echo ''
 \echo '-- Compare with the shared assertion:'
-SELECT 
+SELECT
     a.id,
     a.statement,
     a.information_type,
@@ -145,7 +172,7 @@ LIMIT 1;
 \echo '7. Decision Event Timeline with Supersession'
 \echo '============================================================================'
 
-SELECT 
+SELECT
     d.id,
     d.decision_type,
     d.decision_statement,
@@ -155,7 +182,7 @@ SELECT
     d.effective_to,
     d.supersedes,
     d.superseded_by,
-    CASE 
+    CASE
         WHEN d.superseded_by IS NOT NULL THEN 'SUPERSEDED'
         WHEN d.effective_to IS NOT NULL AND d.effective_to < NOW() THEN 'EXPIRED'
         ELSE 'CURRENT'
@@ -173,7 +200,7 @@ SELECT * FROM get_effective_decision('equipment-001', 'hold');
 \echo '8. Execution Event Status Summary'
 \echo '============================================================================'
 
-SELECT 
+SELECT
     e.id,
     e.action_type,
     e.target_system,
@@ -183,7 +210,7 @@ SELECT
     e.executed_at,
     e.completed_at,
     e.idempotency_key,
-    CASE 
+    CASE
         WHEN e.execution_status = 'timeout' THEN 'Check status before retry'
         WHEN e.execution_status = 'success' AND e.verification_status = 'verified' THEN 'Confirmed'
         ELSE 'Needs attention'
@@ -196,7 +223,7 @@ ORDER BY e.requested_at;
 \echo '9. Source Record Completeness and Issues'
 \echo '============================================================================'
 
-SELECT 
+SELECT
     sr.source_system,
     sr.record_type,
     sr.completeness,
@@ -208,7 +235,7 @@ ORDER BY sr.recorded_at;
 
 \echo ''
 \echo '-- Records with known issues:'
-SELECT 
+SELECT
     id,
     source_system,
     record_type,
@@ -221,7 +248,7 @@ WHERE known_issues IS NOT NULL AND array_length(known_issues, 1) > 0;
 \echo '10. Verified Claims with Evidence'
 \echo '============================================================================'
 
-SELECT 
+SELECT
     a.id,
     a.information_type,
     LEFT(a.statement, 60) as statement_preview,
@@ -237,7 +264,7 @@ ORDER BY a.recorded_at;
 \echo '11. Disputed Claims Summary'
 \echo '============================================================================'
 
-SELECT 
+SELECT
     a.id,
     a.information_type,
     a.statement,
@@ -252,7 +279,7 @@ ORDER BY a.recorded_at;
 \echo '12. Audit Log Sample'
 \echo '============================================================================'
 
-SELECT 
+SELECT
     table_name,
     record_id,
     operation,
@@ -274,7 +301,7 @@ LIMIT 10;
 \echo '--   RESET ROLE;'
 
 -- Show current user and what they can see
-SELECT CURRENT_USER as current_user, 
+SELECT CURRENT_USER as current_user,
        (SELECT COUNT(*) FROM interpretation) as total_interpretations,
        (SELECT COUNT(*) FROM source_record) as total_source_records;
 
@@ -283,7 +310,7 @@ SELECT CURRENT_USER as current_user,
 \echo '14. Masked View Examples'
 \echo '============================================================================'
 
-SELECT 
+SELECT
     id,
     source_system,
     record_type,
@@ -300,7 +327,7 @@ LIMIT 5;
 \echo '-- Timeline of events for MACHINE-DEMO outage:'
 WITH outage_timeline AS (
     -- Source records
-    SELECT 
+    SELECT
         'source_record' as record_type,
         sr.id::text,
         COALESCE(sr.occurred_at, sr.recorded_at) as event_time,
@@ -309,11 +336,11 @@ WITH outage_timeline AS (
     FROM source_record sr
     WHERE sr.payload->>'equipment_id' = 'MACHINE-DEMO'
       OR sr.payload->'related_equipment' = '"MACHINE-DEMO"'
-    
+
     UNION ALL
-    
+
     -- Assertions
-    SELECT 
+    SELECT
         'assertion' as record_type,
         a.id,
         COALESCE(a.occurred_at, a.recorded_at) as event_time,
@@ -321,11 +348,11 @@ WITH outage_timeline AS (
         a.author_or_model as source
     FROM assertion a
     WHERE 'equipment-001' = ANY(a.entity_ids)
-    
+
     UNION ALL
-    
+
     -- Decisions
-    SELECT 
+    SELECT
         'decision' as record_type,
         d.id,
         d.decided_at as event_time,
@@ -333,11 +360,11 @@ WITH outage_timeline AS (
         d.authority as source
     FROM decision_event d
     WHERE 'equipment-001' = ANY(d.entity_ids)
-    
+
     UNION ALL
-    
+
     -- Executions
-    SELECT 
+    SELECT
         'execution' as record_type,
         e.id,
         e.requested_at as event_time,
@@ -346,7 +373,7 @@ WITH outage_timeline AS (
     FROM execution_event e
     WHERE 'equipment-001' = ANY(e.entity_ids)
 )
-SELECT 
+SELECT
     record_type,
     id,
     event_time,
@@ -355,6 +382,60 @@ SELECT
 FROM outage_timeline
 ORDER BY event_time
 LIMIT 25;
+
+\echo ''
+\echo '============================================================================'
+\echo '16. Definition Change Impact Check (3-Step Pre-Change Validation)'
+\echo '============================================================================'
+
+\echo ''
+\echo '-- Step 1: Identify affected assertions when "가용 재고" definition changes from v1 to v2'
+SELECT
+    a.id,
+    a.information_type,
+    a.verification_status,
+    LEFT(a.statement, 60) as statement_preview,
+    a.semantic_context->>'definition_id' as referenced_definition
+FROM assertion a
+WHERE a.semantic_context->>'definition_id' LIKE 'available_inventory%'
+   OR a.statement LIKE '%가용 재고%'
+   OR a.statement LIKE '%available%inventory%';
+
+\echo ''
+\echo '-- Step 2: Check for logical conflicts between new definition and existing rules'
+\echo '-- Example: Ensure no rule treats quality_hold as "available"'
+SELECT
+    cd1.id as definition_1,
+    cd1.term,
+    cd1.calculation_formula as formula_1,
+    cd2.id as definition_2,
+    cd2.calculation_formula as formula_2,
+    CASE
+        WHEN cd1.calculation_formula LIKE '%품질%' AND cd2.calculation_formula NOT LIKE '%품질%'
+        THEN 'POTENTIAL CONFLICT: quality hold treatment differs'
+        ELSE 'No obvious conflict detected'
+    END as conflict_check
+FROM concept_definition cd1
+CROSS JOIN concept_definition cd2
+WHERE cd1.term = cd2.term
+  AND cd1.version != cd2.version
+  AND cd1.status = 'draft'
+  AND cd2.status = 'published';
+
+\echo ''
+\echo '-- Step 3: Queue dependent decisions for re-review'
+\echo '-- (This is a dry-run showing what would be queued)'
+SELECT
+    'decision_event' as target_table,
+    d.id as target_id,
+    'definition_change' as trigger_type,
+    'available_inventory_v1 -> v2' as trigger_ref,
+    d.decision_statement,
+    d.authority
+FROM decision_event d
+WHERE d.rationale LIKE '%재고%'
+   OR d.decision_statement LIKE '%inventory%'
+   OR d.supporting_refs::text LIKE '%inventory%';
 
 \echo ''
 \echo '============================================================================'

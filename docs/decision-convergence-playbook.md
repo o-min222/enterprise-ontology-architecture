@@ -10,6 +10,7 @@
 2. **결정은 해석의 소유권 이전이 아니다**: 공식 결정은 해석을 "채택"하는 것이지 해석을 삭제하거나 덮어쓰는 것이 아니다.
 3. **결정의 존재 ≠ 내용의 타당성**: 위원회 결정이 있다고 그 내용이 기술적으로 옳다는 증명이 아니다.
 4. **결정의 존재 ≠ 실행 권한**: 결정 기록과 실행 권한은 별개다.
+5. **정의의 인증 ≠ 주장의 검증**: `concept_definition`의 `certified`/`published` 상태는 개별 `assertion`의 `verified` 상태와 독립적이다. 정의를 인증해도 그 정의를 사용하는 모든 주장이 자동으로 검증되지 않는다.
 
 ## 수렴 워크플로
 
@@ -172,8 +173,32 @@ INSERT INTO decision_event (
 |---|---|---|
 | TTL 만료 | `effective_from + ttl_days < NOW()` | 만료 7일 전 |
 | L1 원천 정정 | 참조된 source_record 변경 | 24시간 |
-| L2 정의 변경 | semantic_context의 model_version 변경 | 48시간 |
+| L2 정의 변경 | `concept_definition` 버전 변경 | 48시간 |
 | 상위 결정 변경 | supersedes 체인의 결정 변경 | 24시간 |
+
+### L2 정의 변경 시 논리적 영향 점검
+
+공통 정의 변경 전 아래 3단계를 수행한다:
+
+1. **영향 대상 식별**: 변경된 정의를 참조하는 기존 주장·결정·보고서 중 분류나 계산 결과가 달라지는 항목을 식별한다.
+2. **논리적 충돌 확인**: 새 규칙과 기존 규칙·정의 간 논리적 모순이 없는지 확인한다.
+3. **재검토 대기열 등록**: 변경된 정의에 의존하는 공식 결정을 `re_review_queue`에 등록한다.
+
+```sql
+-- 정의 변경 시 의존 결정 재검토 큐잉 (예: 가용 재고 정의 v1→v2)
+INSERT INTO re_review_queue (target_table, target_id, trigger_type, trigger_ref, due_at)
+SELECT 'decision_event', d.id, 'definition_change', 'concept_definition/available_inventory/v2', NOW() + INTERVAL '48 hours'
+FROM decision_event d
+JOIN assertion a ON a.id = ANY(
+    SELECT unnest(string_to_array(d.supporting_refs::text, ','))
+)
+WHERE a.semantic_context->>'definition_id' = 'available_inventory'
+  AND d.superseded_by IS NULL;
+```
+
+**주의**: 정의 변경은 예상치 못한 연쇄 효과를 일으킬 수 있다. 예를 들어 "도서관 이용 자격 = 재학생"을 "재학생 또는 졸업생"으로 확대하면, "도서관 이용자 = 학생 할인 대상"이라는 별도 규칙에 의해 졸업생에게도 학생 할인이 적용되는 오류가 발생할 수 있다. 변경된 정의가 참조하는 모든 하위 규칙과의 충돌을 반드시 점검한다.
+
+**제조업 예시**: "가용 재고" 정의가 "실물 재고 - 예약"에서 "실물 재고 - 예약 - 품질검사대기"로 변경되면, 기존 "가용 재고 500개" 기준 발주 결정이 "가용 재고 450개"로 재계산되어 발주 조건이 충족될 수 있다. 상세 예제는 [PostgreSQL 레퍼런스 구현](../examples/manufacturing-postgres/README.md)의 `concept_definition` 테이블과 "정의 변경 영향 점검" 쿼리를 참조한다.
 
 ### 재검토 큐 처리
 

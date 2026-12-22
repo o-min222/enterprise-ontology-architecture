@@ -53,22 +53,22 @@ CREATE ROLE ai_agent;              -- AI 에이전트 (제한된 쓰기)
 ALTER TABLE source_record ENABLE ROW LEVEL SECURITY;
 
 -- 관리자: 모든 접근
-CREATE POLICY admin_all_source ON source_record 
-    TO ontology_admin 
+CREATE POLICY admin_all_source ON source_record
+    TO ontology_admin
     USING (true);
 
 -- 일반 독자: 민감하지 않은 원천만
-CREATE POLICY reader_source_limited ON source_record 
-    FOR SELECT 
+CREATE POLICY reader_source_limited ON source_record
+    FOR SELECT
     TO ontology_reader
     USING (source_system NOT IN ('confidential', 'pii', 'financial'));
 
 -- 부서별: 자기 부서 원천만
-CREATE POLICY dept_own_source ON source_record 
-    FOR SELECT 
+CREATE POLICY dept_own_source ON source_record
+    FOR SELECT
     TO production_dept, maintenance_dept
     USING (
-        source_system = CASE 
+        source_system = CASE
             WHEN pg_has_role(CURRENT_USER, 'production_dept', 'member') THEN 'production'
             WHEN pg_has_role(CURRENT_USER, 'maintenance_dept', 'member') THEN 'maintenance'
             ELSE NULL
@@ -82,22 +82,22 @@ CREATE POLICY dept_own_source ON source_record
 -- entity 테이블은 모든 reader에게 노출
 ALTER TABLE entity ENABLE ROW LEVEL SECURITY;
 
-CREATE POLICY reader_entity ON entity 
-    FOR SELECT 
+CREATE POLICY reader_entity ON entity
+    FOR SELECT
     TO ontology_reader, production_dept, maintenance_dept, ai_agent
     USING (true);
 
 -- assertion: 읽기는 모두 가능, 쓰기는 역할별 제한
 ALTER TABLE assertion ENABLE ROW LEVEL SECURITY;
 
-CREATE POLICY reader_assertion ON assertion 
-    FOR SELECT 
+CREATE POLICY reader_assertion ON assertion
+    FOR SELECT
     TO ontology_reader, production_dept, maintenance_dept, ai_agent
     USING (true);
 
 -- AI는 hypothesis/observation만 생성 가능
-CREATE POLICY ai_write_assertion ON assertion 
-    FOR INSERT 
+CREATE POLICY ai_write_assertion ON assertion
+    FOR INSERT
     TO ai_agent
     WITH CHECK (
         information_type IN ('hypothesis', 'observation')
@@ -105,8 +105,8 @@ CREATE POLICY ai_write_assertion ON assertion
     );
 
 -- AI는 official_decision 생성 불가
-CREATE POLICY no_ai_decision ON assertion 
-    FOR INSERT 
+CREATE POLICY no_ai_decision ON assertion
+    FOR INSERT
     TO ai_agent
     WITH CHECK (information_type != 'official_decision');
 ```
@@ -117,24 +117,119 @@ CREATE POLICY no_ai_decision ON assertion
 ALTER TABLE interpretation ENABLE ROW LEVEL SECURITY;
 
 -- 각 부서는 자신의 해석만 쓰기 가능
-CREATE POLICY production_own_interpretation ON interpretation 
-    FOR ALL 
+CREATE POLICY production_own_interpretation ON interpretation
+    FOR ALL
     TO production_dept
     USING (author_department = 'production')
     WITH CHECK (author_department = 'production');
 
-CREATE POLICY maintenance_own_interpretation ON interpretation 
-    FOR ALL 
+CREATE POLICY maintenance_own_interpretation ON interpretation
+    FOR ALL
     TO maintenance_dept
     USING (author_department = 'maintenance')
     WITH CHECK (author_department = 'maintenance');
 
 -- 모든 해석 읽기는 허용
-CREATE POLICY read_all_interpretation ON interpretation 
-    FOR SELECT 
+CREATE POLICY read_all_interpretation ON interpretation
+    FOR SELECT
     TO ontology_reader, production_dept, maintenance_dept, ai_agent
     USING (true);
 ```
+
+## 파생 주장의 원천-ACL 상속 정책
+
+`source_record`는 원천 시스템 기준으로 접근이 제한되지만, `assertion`은 모든 reader에게 노출된다. 이로 인해 assertion이 제한된 원천 내용을 인용하거나 복사하면 사이드 채널 유출이 발생할 수 있다.
+
+### 두 가지 정책 옵션
+
+| 정책 | 설명 | 적합한 경우 |
+|------|------|------------|
+| **엄격 전파 (Helix-style)** | 파생 assertion이 참조한 `source_refs` 중 가장 엄격한 ACL을 상속 | 원천 접근 없는 사용자가 파생 사실도 볼 수 없어야 할 때 |
+| **정의 공개 / 링크 마스킹 (Unity-style)** | L2 `concept_definition` 메타데이터는 공개, 제한된 원천 링크/레코드는 숨김 | 정의와 구조는 공유하되 세부 원천은 보호할 때 |
+
+### 엄격 전파 (Strict Propagation)
+
+파생 assertion이 참조한 source_record 중 가장 제한적인 ACL을 상속한다.
+
+```sql
+CREATE OR REPLACE FUNCTION get_strictest_source_acl(p_source_refs JSONB)
+RETURNS TEXT[] AS $$
+DECLARE
+    v_acls TEXT[] := ARRAY[]::TEXT[];
+    v_ref JSONB;
+    v_source_system TEXT;
+BEGIN
+    FOR v_ref IN SELECT * FROM jsonb_array_elements(p_source_refs)
+    LOOP
+        SELECT source_system INTO v_source_system
+        FROM source_record
+        WHERE id::text = (v_ref->>'source_id')
+           OR source_id = (v_ref->>'source_id');
+
+        IF v_source_system IN ('confidential', 'pii', 'financial') THEN
+            v_acls := array_append(v_acls, v_source_system);
+        END IF;
+    END LOOP;
+
+    RETURN v_acls;
+END;
+$$ LANGUAGE plpgsql STABLE;
+
+-- 엄격 전파 RLS 정책
+CREATE POLICY strict_propagation_assertion ON assertion
+    FOR SELECT
+    TO ontology_reader
+    USING (
+        NOT EXISTS (
+            SELECT 1 FROM unnest(get_strictest_source_acl(source_refs)) AS restricted_system
+            WHERE restricted_system IN ('confidential', 'pii', 'financial')
+        )
+        OR pg_has_role(CURRENT_USER, 'ontology_admin', 'member')
+    );
+```
+
+### 정의 공개 / 링크 마스킹 (Definition-Visible / Link-Masked)
+
+L2 `concept_definition` 메타데이터는 모든 reader에게 공개하되, 제한된 원천 링크는 마스킹한다.
+
+```sql
+CREATE OR REPLACE VIEW assertion_with_masked_refs AS
+SELECT
+    a.id,
+    a.entity_ids,
+    a.statement,
+    a.information_type,
+    a.verification_status,
+    a.author_or_model,
+    a.semantic_context,
+    a.occurred_at,
+    a.recorded_at,
+    -- 제한된 원천 링크 마스킹
+    CASE
+        WHEN EXISTS (
+            SELECT 1 FROM jsonb_array_elements(a.source_refs) AS ref
+            JOIN source_record sr ON sr.source_id = ref->>'source_id'
+            WHERE sr.source_system IN ('confidential', 'pii', 'financial')
+        )
+        THEN jsonb_build_array(jsonb_build_object(
+            'source_id', 'RESTRICTED',
+            'availability', 'access_required',
+            'masked_count', jsonb_array_length(a.source_refs)
+        ))
+        ELSE a.source_refs
+    END AS source_refs
+FROM assertion a;
+
+GRANT SELECT ON assertion_with_masked_refs TO ontology_reader;
+```
+
+### 정책 선택 기준
+
+| 기준 | 엄격 전파 선택 | 정의 공개 선택 |
+|------|---------------|---------------|
+| 규제 요구사항 | 개인정보, 금융정보 완전 격리 필요 | 메타데이터 공유 허용 |
+| 협업 필요성 | 부서 간 데이터 격리 우선 | 정의 표준화 협업 우선 |
+| 감사 추적 | 파생물까지 추적 필수 | 원천만 추적하면 충분 |
 
 ## 민감 컬럼 마스킹
 
@@ -143,30 +238,30 @@ CREATE POLICY read_all_interpretation ON interpretation
 ```sql
 -- source_record의 민감 필드 마스킹
 CREATE OR REPLACE VIEW source_record_masked AS
-SELECT 
+SELECT
     id,
     source_system,
     source_id,
     record_type,
-    
+
     -- PII가 포함된 payload 마스킹
-    CASE 
+    CASE
         WHEN source_system IN ('pii', 'hr') THEN '{"masked": true}'::jsonb
         ELSE payload - 'personal_data' - 'contact_info' - 'ssn' - 'salary'
     END AS payload,
-    
+
     occurred_at,
     recorded_at,
     collector,
     collection_method,
     completeness,
-    
+
     -- 세부 이슈 대신 존재 여부만
-    CASE 
+    CASE
         WHEN known_issues IS NOT NULL THEN ARRAY['issues_present']
         ELSE NULL
     END AS known_issues_indicator
-    
+
 FROM source_record;
 
 -- 역할에 따른 뷰 접근 부여
@@ -184,33 +279,33 @@ SELECT
     action_type,
     action_description,
     target_system,
-    
+
     -- 상세 payload 대신 존재 여부만
-    CASE WHEN request_payload IS NOT NULL 
-         THEN '{"present": true}'::jsonb 
-         ELSE NULL 
+    CASE WHEN request_payload IS NOT NULL
+         THEN '{"present": true}'::jsonb
+         ELSE NULL
     END AS request_summary,
-    CASE WHEN response_payload IS NOT NULL 
-         THEN '{"present": true}'::jsonb 
-         ELSE NULL 
+    CASE WHEN response_payload IS NOT NULL
+         THEN '{"present": true}'::jsonb
+         ELSE NULL
     END AS response_summary,
-    
+
     -- idempotency_key는 보안상 숨김
     NULL::varchar AS idempotency_key,
-    
+
     execution_status,
     verification_status,
     requested_at,
     executed_at,
     completed_at,
     recorded_at,
-    
+
     -- executor는 마스킹
-    CASE 
+    CASE
         WHEN executor LIKE '%@%' THEN 'user_***'
         ELSE LEFT(executor, 10) || '***'
     END AS executor_masked,
-    
+
     decision_ref,
     is_compensation
 FROM execution_event;
@@ -236,14 +331,14 @@ FROM execution_event;
 ```python
 def execute_action_step1_dryrun(action: ActionRequest) -> DryRunResult:
     """사전 검증: 영향 범위와 예상 결과 확인"""
-    
+
     # 대상 시스템에 dry-run 요청
     result = target_api.preview(
         action=action.action_type,
         payload=action.payload,
         dry_run=True
     )
-    
+
     return DryRunResult(
         affected_entities=result.affected_entities,
         estimated_impact=result.impact_summary,
@@ -258,7 +353,7 @@ def execute_action_step1_dryrun(action: ActionRequest) -> DryRunResult:
 -- execution_event에 dry-run 결과 기록
 INSERT INTO execution_event (
     id, entity_ids, action_type, action_description,
-    target_system, request_payload, 
+    target_system, request_payload,
     execution_status, verification_status,
     requested_at, executor
 ) VALUES (
@@ -281,12 +376,12 @@ INSERT INTO execution_event (
 
 ```python
 def execute_action_step2_authorize(
-    action: ActionRequest, 
+    action: ActionRequest,
     dry_run_result: DryRunResult,
     executor: str
 ) -> AuthorizationResult:
     """권한 확인: 실행자의 권한과 정책 준수 검증"""
-    
+
     # 1. 실행자 권한 확인
     permissions = get_user_permissions(executor)
     if not has_required_permissions(permissions, dry_run_result.required_permissions):
@@ -295,7 +390,7 @@ def execute_action_step2_authorize(
             reason="Insufficient permissions",
             missing=set(dry_run_result.required_permissions) - set(permissions)
         )
-    
+
     # 2. 관련 결정 확인 (필요 시)
     if action.requires_decision:
         decision = get_effective_decision(
@@ -307,7 +402,7 @@ def execute_action_step2_authorize(
                 authorized=False,
                 reason="No valid decision found"
             )
-    
+
     # 3. 정책 위반 검사
     policy_check = check_policies(action, dry_run_result)
     if not policy_check.passed:
@@ -315,7 +410,7 @@ def execute_action_step2_authorize(
             authorized=False,
             reason=f"Policy violation: {policy_check.violations}"
         )
-    
+
     return AuthorizationResult(
         authorized=True,
         decision_ref=decision.id if decision else None,
@@ -334,7 +429,7 @@ def execute_action_step3_execute(
     idempotency_key: str
 ) -> ExecutionResult:
     """실행: 멱등성 키로 중복 방지하면서 실행"""
-    
+
     # 멱등성 키 중복 확인
     existing = get_execution_by_idempotency_key(idempotency_key)
     if existing:
@@ -348,7 +443,7 @@ def execute_action_step3_execute(
                 status='in_progress',
                 original_execution=existing
             )
-    
+
     # 실행 기록 생성
     execution_id = create_execution_event(
         action=action,
@@ -356,7 +451,7 @@ def execute_action_step3_execute(
         idempotency_key=idempotency_key,
         status='pending'
     )
-    
+
     try:
         # 실제 API 호출
         response = target_api.execute(
@@ -364,7 +459,7 @@ def execute_action_step3_execute(
             payload=action.payload,
             idempotency_key=idempotency_key
         )
-        
+
         # 성공 기록
         update_execution_event(
             execution_id=execution_id,
@@ -372,9 +467,9 @@ def execute_action_step3_execute(
             response=response,
             executed_at=datetime.utcnow()
         )
-        
+
         return ExecutionResult(status='success', response=response)
-        
+
     except TimeoutError:
         # 타임아웃: 상태 불확실
         update_execution_event(
@@ -383,7 +478,7 @@ def execute_action_step3_execute(
             notes='Execution timed out, actual status unknown'
         )
         return ExecutionResult(status='timeout', execution_id=execution_id)
-        
+
     except Exception as e:
         # 실패 기록
         update_execution_event(
@@ -404,7 +499,7 @@ def execute_action_step4_audit(
     action: ActionRequest
 ) -> AuditRecord:
     """감사 기록 및 보상 경로 준비"""
-    
+
     # 감사 로그 기록
     audit_record = {
         "execution_id": execution.execution_id,
@@ -415,16 +510,16 @@ def execute_action_step4_audit(
         "timestamp": datetime.utcnow().isoformat(),
         "entity_ids": action.entity_ids,
     }
-    
+
     # 보상 경로 계획
     if execution.status == 'success':
         compensation = plan_compensation(action, execution.response)
         audit_record["compensation_available"] = compensation is not None
         audit_record["compensation_action"] = compensation
-    
+
     # DB에 감사 기록
     log_audit(audit_record)
-    
+
     # 성공적인 실행에 대한 assertion 생성
     if execution.status == 'success':
         create_assertion(
@@ -443,7 +538,7 @@ def execute_action_step4_audit(
                 "availability": "available"
             }]
         )
-    
+
     return audit_record
 ```
 
@@ -479,14 +574,14 @@ INSERT INTO execution_event (
 ```python
 def handle_timeout_execution(execution_id: str):
     """타임아웃된 실행의 상태 확인 및 처리"""
-    
+
     execution = get_execution_event(execution_id)
-    
+
     # 1. 대상 시스템에서 실제 상태 조회
     actual_status = target_api.get_status(
         idempotency_key=execution.idempotency_key
     )
-    
+
     if actual_status.completed:
         # 실제로 성공했음
         update_execution_event(

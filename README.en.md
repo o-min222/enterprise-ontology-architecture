@@ -64,7 +64,7 @@
 | Layer | Role | Example |
 |-------|------|---------|
 | **L1 Source Records** | Selective representation of events/state; not absolute truth; collection context preserved | Sensor log: "09:00 stopped, 09:40 resumed" |
-| **L2 Shared Model** | Enterprise-agreed objects, definitions, relationships; all consumers use the same semantics | `recorded_downtime_minutes` definition |
+| **L2 Shared Model** | Enterprise-agreed objects, definitions, relationships; all consumers use the same semantics. Terms, formulas, and SQL expressions stored in `concept_definition` table | `recorded_downtime_minutes` definition |
 | **Independent Interpretation** | Each party evaluates the same L1/L2 by their own criteria; kept separate from shared facts | Production: "delivery risk ↑", Maintenance: "recurrence judgment pending" |
 | **L3 Consumption** | Apps/BI/AI query and use L1/L2/interpretations; AI is not a required component of the ontology | Dashboards, alerts, agent queries |
 
@@ -129,10 +129,12 @@ The 5 `information_type` values and 4 `verification_status` values are **two ind
 | Request Type | Responsibility | Processing |
 |--------------|---------------|------------|
 | **L1 Source Fact Correction** | Source system owner | Evidence comparison, preserve prior value/correction reason |
-| **L2 Shared Definition Change** | Model owner, affected departments | Impact analysis, version release, rollback plan |
+| **L2 Shared Definition Change** | Model owner, affected departments | 3-step logical impact check, version release, rollback plan |
 | **Interpretation/Assessment Sharing** | Author, business owner | Preserve as shared "assessment", no automatic promotion to fact |
 | **Official Judgment Adoption** | Business authority | Record criteria, validity period, withdrawal conditions |
 | **Actual Business Execution** | Authorized party or approval rule | Audit log, cancellation/compensation measures |
+
+**3-Step Pre-Change Check for L2 Definitions**: (1) Identify affected items—find existing assertions/decisions whose classification or calculation changes under the revised definition, (2) Check logical conflicts—verify no contradictions between new and existing rules, (3) Queue re-review—enqueue dependent decisions into `re_review_queue`. Example: Expanding "library access = enrolled students" to include graduates may conflict with a rule "library users = eligible for student discount."
 
 > See detailed procedures in the [Decision Convergence Playbook](docs/decision-convergence-playbook.en.md).
 
@@ -212,7 +214,7 @@ The 5 `information_type` values and 4 `verification_status` values are **two ind
 4. Use the same shared objects in existing reports and procurement reviews
 5. Measure traceability rate, rework, error costs → decide on expansion
 
-> **Reference Implementation:** See [PostgreSQL Manufacturing Reference](examples/manufacturing-postgres/README.en.md) for the 40-minute outage scenario DDL, synthetic data, and verification queries.
+> **Reference Implementation:** See [PostgreSQL Manufacturing Reference](examples/manufacturing-postgres/README.en.md) for the 40-minute outage scenario DDL, synthetic data, verification queries, and the `concept_definition` table (available inventory, shipment complete definitions).
 
 #### Technology is a tool, not the ontology itself
 

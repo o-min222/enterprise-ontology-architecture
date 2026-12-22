@@ -18,6 +18,7 @@
 
 `prompts/postgresql-setup.md`에서 정의한 역할을 따릅니다:
 
+- **`concept_definition`**: L2 공유 용어·정의 (가용 재고, 출고 완료 등의 계산식과 SQL)
 - **`source_record`**: L1 원천 기록 (센서 로그, ERP 이벤트 등)
 - **`entity`**: L2 공통 객체 (제품, 창고, 주문, 설비)
 - **`entity_link`**: 원천 ID ↔ 정규 L2 엔티티 ID 매핑
@@ -26,6 +27,23 @@
 - **`decision_event`**: 공식 결정 기록
 - **`execution_event`**: 실행 결과 기록
 - **`ontology_schema_version`**: 스키마 버전 추적
+
+### concept_definition 테이블
+
+L2 공유 용어와 정의를 명시적으로 저장합니다:
+
+```sql
+-- 주요 컬럼
+term            -- 용어 (예: "가용 재고")
+definition_text -- 정의 설명
+calculation_formula -- 계산 공식
+sql_expression  -- 검토된 SQL 표현식
+status          -- draft / published / deprecated
+certified_by    -- 인증자 (큐레이터)
+certified_at    -- 인증 시각
+```
+
+**중요**: `certified`/`published` 상태는 assertion의 `verified` 상태와 독립적입니다. 정의 인증은 실행 권한을 부여하지 않습니다.
 
 ## 핵심 설계
 
@@ -58,6 +76,30 @@ INSERT INTO entity_link (source_system, source_id, entity_id, entity_type)
 VALUES ('erp', 'PRD-001', 'product-001', 'product'),
        ('wms', 'ITEM-001', 'product-001', 'product');
 ```
+
+### 정의 변경 논리적 영향 점검
+
+L2 공통 정의(예: "가용 재고")를 변경하면 기존 주장·결정의 분류나 계산 결과가 달라질 수 있습니다. 변경 전 3단계 점검을 수행합니다:
+
+1. **영향 대상 식별**: 변경된 정의를 참조하는 assertion/decision 식별
+2. **논리적 충돌 확인**: 새 규칙과 기존 규칙 간 모순 확인
+3. **재검토 등록**: 의존 결정을 `re_review_queue`에 등록
+
+**예시**: "가용 재고" 정의가 "실물 - 예약"에서 "실물 - 예약 - 품질검사대기"로 변경되면:
+
+```sql
+-- 영향 받는 결정 조회
+SELECT d.id, d.decision_statement, d.rationale
+FROM decision_event d
+WHERE d.rationale LIKE '%가용 재고%' AND d.superseded_by IS NULL;
+
+-- 재검토 큐 등록
+INSERT INTO re_review_queue (target_table, target_id, trigger_type, trigger_ref, due_at)
+SELECT 'decision_event', d.id, 'definition_change', 'available_inventory_v2', NOW() + INTERVAL '48 hours'
+FROM decision_event d WHERE d.rationale LIKE '%가용 재고%';
+```
+
+**주의: 연쇄 효과** - "도서관 이용 자격 = 재학생"을 "재학생 또는 졸업생"으로 확대할 때, "도서관 이용자 = 학생 할인 대상" 규칙이 있으면 졸업생에게도 학생 할인이 적용되는 오류가 발생할 수 있습니다. 변경된 정의가 참조하는 모든 하위 규칙과의 충돌을 반드시 점검하세요.
 
 ## 실행 방법
 

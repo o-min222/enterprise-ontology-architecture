@@ -1,10 +1,61 @@
 -- ============================================================================
 -- PostgreSQL 제조 레퍼런스 구현: 가상 시드 데이터
 -- PostgreSQL Manufacturing Reference Implementation: Synthetic Seed Data
--- 
+--
 -- All data is SYNTHETIC. Event date: 2026-01-10, timezone: UTC.
 -- Based on the 40-minute equipment outage scenario and Product-Warehouse-Order-Inventory domain.
 -- ============================================================================
+
+-- ============================================================================
+-- L2 CONCEPT DEFINITIONS
+-- ============================================================================
+
+-- "가용 재고" (Available Inventory) definition - v1
+INSERT INTO concept_definition (id, term, term_en, synonyms, definition_text, calculation_formula, sql_expression, source_columns, version, status, certified_by, certified_at, certification_notes) VALUES
+('available_inventory_v1', '가용 재고', 'Available Inventory',
+ ARRAY['가용재고', 'available stock', '판매 가능 재고'],
+ '특정 시점에 판매 또는 출고 가능한 재고 수량. 실물 재고에서 이미 예약된 수량을 차감한 값.',
+ '가용 재고 = 실물 재고 - 예약 수량',
+ 'SELECT physical_quantity - reserved_quantity AS available_inventory FROM inventory WHERE product_id = $1 AND warehouse_id = $2',
+ '[{"table": "inventory", "column": "physical_quantity"}, {"table": "inventory", "column": "reserved_quantity"}]'::jsonb,
+ '1', 'published', 'inventory_manager', '2025-06-01 09:00:00+00',
+ 'Approved by inventory steering committee. Standard definition aligned with ERP system.');
+
+-- "가용 재고" definition - v2 (includes quality hold)
+INSERT INTO concept_definition (id, term, term_en, synonyms, definition_text, calculation_formula, sql_expression, source_columns, version, status, certified_by, certified_at, certification_notes, supersedes) VALUES
+('available_inventory_v2', '가용 재고', 'Available Inventory',
+ ARRAY['가용재고', 'available stock', '판매 가능 재고'],
+ '특정 시점에 판매 또는 출고 가능한 재고 수량. 실물 재고에서 예약 수량과 품질 검사 대기 수량을 차감한 값.',
+ '가용 재고 = 실물 재고 - 예약 수량 - 품질 검사 대기 수량',
+ 'SELECT physical_quantity - reserved_quantity - quality_hold_quantity AS available_inventory FROM inventory WHERE product_id = $1 AND warehouse_id = $2',
+ '[{"table": "inventory", "column": "physical_quantity"}, {"table": "inventory", "column": "reserved_quantity"}, {"table": "inventory", "column": "quality_hold_quantity"}]'::jsonb,
+ '2', 'draft', NULL, NULL,
+ NULL, 'available_inventory_v1');
+
+-- "출고 완료" (Shipment Complete) definition
+INSERT INTO concept_definition (id, term, term_en, synonyms, definition_text, calculation_formula, sql_expression, source_columns, version, status, certified_by, certified_at, certification_notes) VALUES
+('shipment_complete_v1', '출고 완료', 'Shipment Complete',
+ ARRAY['출고완료', 'shipped', '배송 시작'],
+ '물류 창고에서 운송업체에 인계 완료된 상태. 운송장 번호가 발급되고 물리적 인수인계가 완료된 시점.',
+ '출고 완료 = 운송장 발급 AND 창고 출고 스캔 완료',
+ 'SELECT CASE WHEN tracking_number IS NOT NULL AND warehouse_scan_out_at IS NOT NULL THEN TRUE ELSE FALSE END FROM shipment WHERE order_id = $1',
+ '[{"table": "shipment", "column": "tracking_number"}, {"table": "shipment", "column": "warehouse_scan_out_at"}]'::jsonb,
+ '1', 'published', 'logistics_manager', '2025-06-15 10:00:00+00',
+ 'Aligned with carrier integration requirements. Requires both tracking and physical scan.');
+
+-- "설비 정지 시간" (Equipment Downtime) definition
+INSERT INTO concept_definition (id, term, term_en, synonyms, definition_text, calculation_formula, sql_expression, source_columns, version, status, certified_by, certified_at, certification_notes) VALUES
+('recorded_downtime_v1', '설비 정지 시간', 'Recorded Downtime',
+ ARRAY['다운타임', 'downtime', '정지시간'],
+ '센서 로그 기준 설비가 정지 상태였던 시간(분). 정지 이벤트와 재가동 이벤트 사이의 시간 차이.',
+ '설비 정지 시간(분) = 재가동 시각 - 정지 시각',
+ 'SELECT EXTRACT(EPOCH FROM (restart_at - stop_at))/60 AS downtime_minutes FROM equipment_events WHERE equipment_id = $1 AND event_date = $2',
+ '[{"table": "equipment_events", "column": "stop_at"}, {"table": "equipment_events", "column": "restart_at"}]'::jsonb,
+ '1', 'published', 'mes_admin', '2025-07-01 08:00:00+00',
+ 'Based on sensor log timestamps. Does not include planned maintenance.');
+
+-- Update v1 to reference v2
+UPDATE concept_definition SET superseded_by = 'available_inventory_v2' WHERE id = 'available_inventory_v1';
 
 -- ============================================================================
 -- L2 ENTITIES
@@ -12,7 +63,7 @@
 
 -- Products (제품)
 INSERT INTO entity (id, entity_type, name, description, attributes) VALUES
-('product-001', 'product', 'Assembly Unit A', 'Primary assembly unit for production line 1', 
+('product-001', 'product', 'Assembly Unit A', 'Primary assembly unit for production line 1',
  '{"sku": "ASM-A-001", "category": "assembly", "unit": "piece"}'),
 ('product-002', 'product', 'Component B', 'Sub-component for Assembly Unit A',
  '{"sku": "CMP-B-001", "category": "component", "unit": "piece"}'),
@@ -87,7 +138,7 @@ INSERT INTO source_record (source_system, source_id, record_type, payload, occur
 ('sensor', 'LOG-2026-0110-001', 'sensor_log',
  '{"equipment_id": "MACHINE-DEMO", "event_type": "stop", "timestamp": "2026-01-10T09:00:00Z", "sensor_version": "v1"}',
  '2026-01-10 09:00:00+00', '2026-01-10 09:00:05+00', 'sensor_collector_v1', 'api', 1.0, NULL),
- 
+
 ('sensor', 'LOG-2026-0110-002', 'sensor_log',
  '{"equipment_id": "MACHINE-DEMO", "event_type": "restart", "timestamp": "2026-01-10T09:40:00Z", "sensor_version": "v1"}',
  '2026-01-10 09:40:00+00', '2026-01-10 09:40:05+00', 'sensor_collector_v1', 'api', 1.0, NULL);
@@ -96,7 +147,7 @@ INSERT INTO source_record (source_system, source_id, record_type, payload, occur
 INSERT INTO source_record (source_system, source_id, record_type, payload, occurred_at, recorded_at, collector, collection_method, completeness, known_issues) VALUES
 ('sensor', 'LOG-2026-0110-GAP', 'collection_gap',
  '{"gap_start": "2026-01-10T08:30:00Z", "gap_end": "2026-01-10T08:50:00Z", "reason": "collector_offline"}',
- NULL, '2026-01-10 10:00:00+00', 'sensor_collector_v1', 'manual', NULL, 
+ NULL, '2026-01-10 10:00:00+00', 'sensor_collector_v1', 'manual', NULL,
  ARRAY['Data collection gap 08:30-08:50 UTC, events during this period may be missing']);
 
 -- Wiki summary (L1-WIKI-1 - note: this is a secondary source, not authoritative)
@@ -118,7 +169,7 @@ INSERT INTO source_record (source_system, source_id, record_type, payload, occur
 
 -- observation/unverified: Raw sensor reading
 INSERT INTO assertion (id, entity_ids, statement, information_type, verification_status, author_or_model, source_refs, semantic_context, occurred_at) VALUES
-('assert-001', ARRAY['equipment-001'], 
+('assert-001', ARRAY['equipment-001'],
  'Sensor log records MACHINE-DEMO stopped at 09:00 and restarted at 09:40 on 2026-01-10.',
  'observation', 'unverified',
  'sensor_collector_v1',

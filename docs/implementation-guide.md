@@ -23,6 +23,43 @@
 ## 확장 의사결정
 측정된 시간 절감 × 인건비 + 오류·재작업 비용 감소와 추가 개발·운영·보안 비용을 비교한다. 예상 편익과 실현 편익을 구분한다. 상용 플랫폼 역시 소규모로 시작할 수 있고, 자체 구축이 항상 저렴한 것은 아니다.
 
+## Phase 5: 에이전트 정확도 평가
+
+온톨로지 도입 효과를 측정하기 위해 동일한 AI 에이전트의 Before/After 정확도를 비교한다.
+
+### 평가 방법
+
+1. **벤치마크 준비**: 도메인 전문가가 검토한 Q&A 셋 (20-50개)
+2. **Baseline 측정**: 온톨로지 없이 원시 데이터만 접근
+3. **Treatment 측정**: 온톨로지(L2 정의, 엔티티 링크) 사용
+4. **Delta 분석**: 정확도 변화량, 근거 인용 개선율
+
+```python
+def evaluate_agent_accuracy(agent, benchmark_qa: list, with_ontology: bool) -> EvalResult:
+    correct = 0
+    citation_accurate = 0
+
+    for qa in benchmark_qa:
+        answer = agent.answer(qa['question'], use_ontology=with_ontology)
+        if match_answer(answer, qa['expected']):
+            correct += 1
+        if validate_citations(answer.citations, qa['valid_sources']):
+            citation_accurate += 1
+
+    return EvalResult(
+        accuracy=correct / len(benchmark_qa),
+        citation_rate=citation_accurate / len(benchmark_qa)
+    )
+
+baseline = evaluate_agent_accuracy(agent, benchmark, with_ontology=False)
+treatment = evaluate_agent_accuracy(agent, benchmark, with_ontology=True)
+delta = treatment.accuracy - baseline.accuracy
+```
+
+### 주장의 경계
+
+이 평가는 **측정 방법론**이지 보편적 ROI 보장이 아니다. 실제 효과는 도메인, 데이터 품질, 에이전트 구현에 따라 다르다. 상세 내용은 [데이터 거버넌스](data-governance.md)의 "에이전트 정확도 평가" 섹션을 참조한다.
+
 ## 관련 문서
 
 - [PostgreSQL 레퍼런스 구현](../examples/manufacturing-postgres/README.md): 제조 도메인 가상 예제
